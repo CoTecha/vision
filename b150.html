@@ -1,0 +1,365 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js"></script>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>CoTecha — Bandeja 150 (15×10)</title>
+<style>
+body{margin:0;background:#111;font-family:sans-serif;height:100%;width:100%;display:flex;flex-direction:row;overflow:hidden;position:fixed;}
+#view-container{flex:1;position:relative;background:#000;width:calc(100% - 200px);height:100%;display:flex;justify-content:center;align-items:center;overflow:hidden;}
+canvas{max-width:100%;max-height:100%;width:auto;height:auto;object-fit:contain;display:block;touch-action:none;image-rendering:auto;border:1px solid #333;}
+video{position:absolute;width:1px;height:1px;opacity:0;}
+#ui-panel{flex:0 0 200px;background:#222;border-left:3px solid #444;display:flex;flex-direction:column;align-items:center;padding:10px;z-index:100;overflow-y:auto;}
+.btn{padding:12px 5px;font-size:13px;font-weight:bold;border-radius:10px;border:none;width:95%;margin:8px 0;text-transform:uppercase;color:white;cursor:pointer;}
+.btn-main{background:#2ecc71;box-shadow:0 3px 0 #27ae60;}
+.btn-alt{background:#3498db;box-shadow:0 3px 0 #2980b9;}
+.btn-danger{background:#e74c3c;box-shadow:0 3px 0 #c0392b;}
+input{width:90%;padding:10px;font-size:16px;border-radius:8px;border:2px solid #555;background:#333;color:white;margin-bottom:8px;text-align:center;}
+.step-info{position:fixed;top:10px;left:10px;background:rgba(0,0,0,0.8);padding:5px 15px;border-radius:20px;font-size:11px;border:1px solid #555;z-index:1000;}
+#file-input{display:none;}
+.header-badge{background:rgba(64,145,108,0.3);border:1px solid #2ecc71;color:#2ecc71;padding:4px 10px;border-radius:20px;font-size:11px;font-weight:bold;text-align:center;margin-bottom:10px;width:90%;}
+</style>
+</head>
+<body>
+<div id="view-container">
+  <div id="step-label" class="step-info">PASO 1: ENCUADRE</div>
+  <canvas id="mainCanvas"></canvas>
+  <video id="video" autoplay playsinline></video>
+  <input type="file" id="file-input" accept="image/*" onchange="handleFileSelect(event)">
+</div>
+<div id="ui-panel">
+  <div class="header-badge">🌱 BANDEJA 150<br>15 × 10 alvéolos</div>
+  <div id="dynamic-buttons"></div>
+</div>
+
+<script>
+const canvas=document.getElementById('mainCanvas');
+const ctx=canvas.getContext('2d',{willReadFrequently:true});
+const video=document.getElementById('video');
+const ui=document.getElementById('dynamic-buttons');
+const stepLabel=document.getElementById('step-label');
+
+let cacheFinalCanvas=null;
+let qrScannerActive=false;
+let showFilter=true;
+let processedCells=[];
+let appState=1;
+let capturedImg=null;
+let points=[];
+let pCenter={tx:0.5,ty:0.5};
+let draggingIdx=null;
+let csvDownloaded=false;
+let imgDownloaded=false;
+
+const COLS=15;const ROWS=10;
+const LETTERS="ABCDEFGHIJKLMNO".split("");
+let cellScores=[];
+let trayID="",colNames={},namingIdx=0,lastColName="",tsCapture="";
+
+async function init(){
+  try{
+    const stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:"environment",width:2880,height:1620}});
+    video.srcObject=stream;
+    video.onloadedmetadata=()=>{canvas.width=2880;canvas.height=1620;setStep(1);requestAnimationFrame(draw);};
+  }catch(e){alert("Error cámara: "+e.message);}
+}
+
+function mapT(t,pivot){return t*pivot/(t*pivot+(1-t)*(1-pivot));}
+function getXY(tx,ty){
+  const ttx=mapT(tx,pCenter.tx);const tty=mapT(ty,pCenter.ty);
+  const top={x:points[0].x+(points[1].x-points[0].x)*ttx,y:points[0].y+(points[1].y-points[0].y)*ttx};
+  const bot={x:points[3].x+(points[2].x-points[3].x)*ttx,y:points[3].y+(points[2].y-points[3].y)*ttx};
+  return{x:top.x+(bot.x-top.x)*tty,y:top.y+(bot.y-top.y)*tty};
+}
+
+function draw(){
+  ctx.fillStyle="#fff";ctx.fillRect(0,0,canvas.width,canvas.height);
+  if(appState>=3){renderFinal();if(!qrScannerActive)return;}
+  ctx.fillStyle="#fff";ctx.fillRect(0,0,canvas.width,canvas.height);
+  if(appState===1){
+    ctx.drawImage(video,0,0,canvas.width,canvas.height);
+    ctx.strokeStyle="#0f0";ctx.lineWidth=10;
+    ctx.strokeRect(canvas.width*0.2,canvas.height*0.2,canvas.width*0.6,canvas.height*0.6);
+  }else if(appState===2){
+    ctx.drawImage(capturedImg,0,0,canvas.width,canvas.height);
+    ctx.fillStyle="rgba(255,255,255,0.7)";
+    ctx.beginPath();ctx.rect(0,0,canvas.width,canvas.height);
+    for(let r=0;r<ROWS;r++){for(let c=0;c<COLS;c++){
+      const p1=getXY((c+0.1)/COLS,(r+0.1)/ROWS);const p2=getXY((c+0.9)/COLS,(r+0.1)/ROWS);
+      const p3=getXY((c+0.9)/COLS,(r+0.9)/ROWS);const p4=getXY((c+0.1)/COLS,(r+0.9)/ROWS);
+      ctx.moveTo(p1.x,p1.y);ctx.lineTo(p2.x,p2.y);ctx.lineTo(p3.x,p3.y);ctx.lineTo(p4.x,p4.y);ctx.closePath();
+    }}
+    ctx.fill("evenodd");
+    points.forEach(p=>{ctx.fillStyle="#ff4444";ctx.beginPath();ctx.arc(p.x,p.y,12,0,7);ctx.fill();});
+    const cp=getXY(pCenter.tx,pCenter.ty);
+    ctx.fillStyle="#3498db";ctx.beginPath();ctx.arc(cp.x,cp.y,12,0,7);ctx.fill();
+  }else{renderFinal();}
+  requestAnimationFrame(draw);
+}
+
+function renderFinal(){
+  if(cacheFinalCanvas){ctx.drawImage(cacheFinalCanvas,0,0);}
+  else{ctx.fillStyle="#fff";ctx.fillRect(0,0,canvas.width,canvas.height);}
+}
+
+async function takePhoto(){
+  const targetW=2880,targetH=1620;
+  const tmp=document.createElement('canvas');tmp.width=targetW;tmp.height=targetH;
+  const tCtx=tmp.getContext('2d');tCtx.drawImage(video,0,0,targetW,targetH);
+  capturedImg=await createImageBitmap(tmp);tsCapture=new Date().toLocaleString();
+  points=[{x:targetW*0.2,y:targetH*0.2},{x:targetW*0.8,y:targetH*0.2},{x:targetW*0.8,y:targetH*0.8},{x:targetW*0.2,y:targetH*0.8}];
+  pCenter={tx:0.5,ty:0.5};setStep(2);
+}
+
+function getScoreColor(score){
+  const colors=["#e74c3c","#e67e22","#f1c40f","#f39c12","#dce775","#aed581","#81c784","#4caf50","#2ecc71","#27ae60"];
+  return colors[score-1]||"#fff";
+}
+
+function preProcessGreenFilter(){
+  processedCells=[];
+  const zoomSize=100,offset=zoomSize/2;
+  cellScores.forEach(s=>{
+    const p=getXY((s.c+0.5)/COLS,(s.r+0.5)/ROWS);
+    let sx=Math.max(0,Math.min(2880-zoomSize,p.x-offset));
+    let sy=Math.max(0,Math.min(1620-zoomSize,p.y-offset));
+    const offCanvas=document.createElement('canvas');offCanvas.width=zoomSize;offCanvas.height=zoomSize;
+    const offCtx=offCanvas.getContext('2d');
+    offCtx.drawImage(capturedImg,sx,sy,zoomSize,zoomSize,0,0,zoomSize,zoomSize);
+    const imgData=offCtx.getImageData(0,0,zoomSize,zoomSize);const d=imgData.data;
+    for(let i=0;i<d.length;i+=4){
+      const r=d[i],g=d[i+1],b=d[i+2];
+      const isGreen=(g>r*1.1&&g>b*1.1&&g>40);
+      if(!isGreen){d[i]=0;d[i+1]=0;d[i+2]=0;}
+    }
+    offCtx.putImageData(imgData,0,0);processedCells.push(offCanvas);
+  });
+  updateVisualCache();
+}
+
+function updateVisualCache(){
+  const tempCanvas=document.createElement('canvas');tempCanvas.width=canvas.width;tempCanvas.height=canvas.height;
+  const tCtx=tempCanvas.getContext('2d');
+  tCtx.fillStyle="#fff";tCtx.fillRect(0,0,tempCanvas.width,tempCanvas.height);
+  tCtx.fillStyle="#000";tCtx.font="bold 40px Arial";tCtx.textAlign="left";
+  tCtx.fillText(`ID: ${trayID}`,160,70);
+  tCtx.textAlign="right";tCtx.fillText(`Captura: ${tsCapture}`,tempCanvas.width-80,70);
+  const mL=160,mT=120,mB=100;
+  const gW=tempCanvas.width-mL-80,gH=tempCanvas.height-mT-mB;
+  const cW=gW/COLS,cH=gH/ROWS;
+  cellScores.forEach((s,index)=>{
+    const x=mL+s.c*cW,y=mT+s.r*cH;
+    const p=getXY((s.c+0.5)/COLS,(s.r+0.5)/ROWS);
+    const zoomSize=100,offset=zoomSize/2;
+    if(showFilter&&processedCells[index]){tCtx.drawImage(processedCells[index],x+2,y+2,cW-4,cH-4);}
+    else{tCtx.drawImage(capturedImg,p.x-offset,p.y-offset,zoomSize,zoomSize,x+2,y+2,cW-4,cH-4);}
+    tCtx.fillStyle=getScoreColor(s.score);tCtx.font="bold 24px Arial";tCtx.textAlign="left";
+    tCtx.fillText(s.score,x+10,y+cH-10);
+    if(colNames[LETTERS[s.c]]){
+      tCtx.fillStyle="#666";tCtx.font="14px Arial";tCtx.textAlign="right";
+      let name=colNames[LETTERS[s.c]];if(name.length>10)name=name.substring(0,9)+"..";
+      tCtx.fillText(name,x+cW-10,y+cH-10);
+    }
+  });
+  tCtx.fillStyle="#333";tCtx.font="bold 22px Arial";tCtx.textAlign="center";
+  for(let c=0;c<COLS;c++)tCtx.fillText(LETTERS[c],mL+(c+0.5)*cW,tempCanvas.height-40);
+  tCtx.textAlign="right";
+  for(let r=0;r<ROWS;r++)tCtx.fillText(r+1,mL-30,mT+(r+0.5)*cH+10);
+  cacheFinalCanvas=tempCanvas;draw();
+}
+
+function processAutoScoring(){
+  cellScores=[];
+  const t=document.createElement('canvas');t.width=2880;t.height=1620;
+  const tc=t.getContext('2d');tc.drawImage(capturedImg,0,0);
+  for(let r=0;r<ROWS;r++){for(let c=0;c<COLS;c++){
+    const p=getXY((c+0.5)/COLS,(r+0.5)/ROWS);
+    const scanSize=40;
+    const d=tc.getImageData(p.x-scanSize/2,p.y-scanSize/2,scanSize,scanSize).data;
+    let greenCount=0;
+    for(let i=0;i<d.length;i+=4){
+      const r=d[i],g=d[i+1],b=d[i+2];
+      if(g>r*1.1&&g>b*1.1&&g>40)greenCount++;
+    }
+    const percent=greenCount/(scanSize*scanSize);
+    let score=Math.min(10,Math.max(1,Math.ceil(percent/0.05*10)));
+    cellScores.push({r,c,score});
+  }}
+  setStep(3);
+}
+
+function setStep(step){
+  appState=step;ui.innerHTML="";
+  stepLabel.innerText="PASO "+Math.floor(step);
+  if(step===1){
+    ui.innerHTML=`<button class="btn btn-main" onclick="takePhoto()">TOMAR FOTO</button><button class="btn btn-alt" onclick="document.getElementById('file-input').click()">SUBIR ARCHIVO</button>`;
+  }
+  if(step===2)ui.innerHTML=`<button class="btn btn-main" onclick="processAutoScoring()">CONFIRMAR REJILLA</button>`;
+  if(step===3){preProcessGreenFilter();updateStep3UI();}
+  function updateStep3UI(){
+    ui.innerHTML=`<div style="display:flex;flex-direction:column;gap:10px;width:100%;">
+      <p style="color:#2ecc71;font-size:12px;text-align:center;margin:0;">MODO EDICIÓN ACTIVO</p>
+      <button class="btn btn-alt" onclick="showFilter=!showFilter;updateVisualCache();updateStep3UI();">${showFilter?'VER ORIGINAL':'VER FILTRADO'}</button>
+      <button class="btn btn-main" onclick="setStep(5)">ACEPTAR CORRECCIÓN</button>
+      <p style="color:#aaa;font-size:11px;text-align:center;">Toca una celda para cambiar entre 1 y 10</p>
+    </div>`;
+  }
+  if(step===5){
+    ui.innerHTML=`<div style="width:100%;display:flex;flex-direction:column;align-items:center;gap:10px;">
+      <p style="color:#aaa;font-size:12px;margin:0;">IDENTIFICAR BANDEJA</p>
+      <div id="qr-preview-container" style="display:none;width:160px;height:90px;border:2px solid #2ecc71;border-radius:8px;overflow:hidden;position:relative;background:#000;">
+        <canvas id="qr-canvas" style="width:100%;height:100%;object-fit:cover;"></canvas>
+      </div>
+      <button class="btn btn-alt" id="btn-qr" onclick="toggleQRScanner()">LEER QR</button>
+      <div style="width:100%;height:1px;background:#444;margin:5px 0;"></div>
+      <input type="text" id="tI" placeholder="ID O NOMBRE..." value="${trayID}">
+      <button class="btn btn-main" onclick="trayID=document.getElementById('tI').value;if(trayID){qrScannerActive=false;updateVisualCache();setStep(6);}">ACEPTAR</button>
+    </div>`;
+  }
+  if(step===6){
+    const L=LETTERS[namingIdx];
+    ui.innerHTML=`<p style="margin-bottom:10px;color:#aaa;">COLUMNA ${L}</p>
+      <input type="text" id="cI" placeholder="NOMBRE..." oninput="uB()">
+      <div style="display:flex;flex-direction:column;width:100%;align-items:center;gap:10px;margin-top:10px;">
+        <button id="bN" class="btn btn-main" onclick="sN(true)" disabled>SIGUIENTE</button>
+        <button id="bM" class="btn btn-alt" onclick="sN(false)">MISMO QUE ANTERIOR</button>
+        <button class="btn btn-danger" style="background:#7f8c8d;box-shadow:0 3px 0 #34495e;" onclick="setStep(7)">OMITIR RENOMBRADO</button>
+      </div>`;
+  }
+  if(step===7){updateFinalUI();}
+}
+
+function uB(){
+  const v=document.getElementById('cI').value;
+  document.getElementById('bN').disabled=v==="";
+  document.getElementById('bM').disabled=v!=="";
+  if(v!==""){colNames[LETTERS[namingIdx]]=v;updateVisualCache();}
+}
+
+function sN(nxt){
+  colNames[LETTERS[namingIdx]]=nxt?document.getElementById('cI').value:lastColName;
+  lastColName=colNames[LETTERS[namingIdx]];namingIdx++;updateVisualCache();
+  if(namingIdx<COLS)setStep(6);else setStep(7);
+}
+
+canvas.addEventListener('pointerdown',e=>{
+  const rect=canvas.getBoundingClientRect();
+  const scaleX=canvas.width/rect.width,scaleY=canvas.height/rect.height;
+  const mx=(e.clientX-rect.left)*scaleX,my=(e.clientY-rect.top)*scaleY;
+  if(appState===2){
+    const cp=getXY(pCenter.tx,pCenter.ty);
+    if(Math.hypot(cp.x-mx,cp.y-my)<60){draggingIdx=4;}
+    else{points.forEach((p,i)=>{if(Math.hypot(p.x-mx,p.y-my)<60)draggingIdx=i;});}
+  }else if(appState===3||appState===4){
+    const gridW=(2880-240),gridH=(1620-180);
+    const c=Math.floor((mx-160)/(gridW/COLS)),rIdx=Math.floor((my-100)/(gridH/ROWS));
+    const s=cellScores.find(x=>x.r===rIdx&&x.c===c);
+    if(s){s.score=s.score>=5?1:10;updateVisualCache();}
+  }
+});
+canvas.addEventListener('pointermove',e=>{
+  if(draggingIdx===null)return;
+  const rect=canvas.getBoundingClientRect();
+  const scaleX=canvas.width/rect.width,scaleY=canvas.height/rect.height;
+  const mx=(e.clientX-rect.left)*scaleX,my=(e.clientY-rect.top)*scaleY;
+  if(draggingIdx===4){pCenter.tx=Math.max(0.05,Math.min(0.95,mx/2880));pCenter.ty=Math.max(0.05,Math.min(0.95,my/1620));}
+  else{points[draggingIdx].x=Math.max(0,Math.min(2880,mx));points[draggingIdx].y=Math.max(0,Math.min(1620,my));}
+});
+canvas.addEventListener('pointerup',()=>draggingIdx=null);
+
+function updateFinalUI(){
+  const totals={};
+  LETTERS.forEach((letter,index)=>{
+    const name=colNames[letter]||`Col ${letter}`;
+    if(!totals[name])totals[name]={high:0,low:0};
+    const cells=cellScores.filter(s=>s.c===index);
+    totals[name].high+=cells.filter(s=>s.score>=5).length;
+    totals[name].low+=cells.filter(s=>s.score<5).length;
+  });
+  let statsHtml=`<div style="width:95%;background:#333;border-radius:8px;padding:10px;margin-bottom:15px;border:1px solid #444;">
+    <h4 style="margin:0 0 8px 0;color:#2ecc71;text-align:center;font-size:13px;text-transform:uppercase;">Resumen — Bandeja 150</h4>
+    <table style="width:100%;border-collapse:collapse;font-size:12px;text-align:center;">
+      <thead><tr style="border-bottom:1px solid #555;color:#aaa;"><th style="text-align:left;padding-bottom:5px;">Nombre</th><th style="color:#2ecc71;">≥5</th><th style="color:#e74c3c;"><5</th></tr></thead>
+      <tbody>`;
+  for(const name in totals){
+    statsHtml+=`<tr style="border-bottom:1px solid #444;"><td style="text-align:left;padding:6px 0;font-weight:bold;color:#3498db;">${name}</td><td style="color:#2ecc71;font-weight:bold;">${totals[name].high}</td><td style="color:#e74c3c;font-weight:bold;">${totals[name].low}</td></tr>`;
+  }
+  statsHtml+=`</tbody></table></div>`;
+  let html=`<div style="display:flex;flex-direction:column;width:100%;align-items:center;">${statsHtml}
+    <button class="btn btn-main" onclick="downloadCSV()">DESCARGAR CSV</button>
+    <button class="btn btn-alt" onclick="downloadImage()">DESCARGAR IMAGEN</button>
+    <button class="btn btn-danger" style="margin-top:10px;" onclick="namingIdx=0;setStep(6)">REPETIR NOMBRES</button>`;
+  if(csvDownloaded&&imgDownloaded)html+=`<button class="btn" style="background:#f39c12;margin-top:20px;border:2px solid white;" onclick="location.reload()">+ NUEVA CAPTURA</button>`;
+  html+=`</div>`;ui.innerHTML=html;
+}
+
+function downloadCSV(){
+  let csv="ID;Letra_Col;Nombre_Personalizado;Fila;Score;TS\n";
+  cellScores.forEach(s=>{
+    const letra=LETTERS[s.c],nombreManual=colNames[letra]||"Sin Nombre";
+    csv+=`${trayID};${letra};${nombreManual};${s.r+1};${s.score};${tsCapture}\n`;
+  });
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));
+  a.download=`B150_${trayID}.csv`;a.click();
+  csvDownloaded=true;updateFinalUI();
+}
+
+function downloadImage(){
+  const i=document.createElement('a');
+  i.href=canvas.toDataURL('image/jpeg',0.9);
+  i.download=`B150_${trayID}.jpg`;i.click();
+  imgDownloaded=true;updateFinalUI();
+}
+
+async function handleFileSelect(event){
+  const file=event.target.files[0];if(!file)return;
+  const reader=new FileReader();
+  reader.onload=function(e){
+    const img=new Image();
+    img.onload=async function(){
+      const targetW=2880,targetH=1620;
+      const tmp=document.createElement('canvas');tmp.width=targetW;tmp.height=targetH;
+      const tCtx=tmp.getContext('2d');tCtx.drawImage(img,0,0,targetW,targetH);
+      capturedImg=await createImageBitmap(tmp);tsCapture=new Date().toLocaleString()+" (Archivo)";
+      points=[{x:targetW*0.2,y:targetH*0.2},{x:targetW*0.8,y:targetH*0.2},{x:targetW*0.8,y:targetH*0.8},{x:targetW*0.2,y:targetH*0.8}];
+      pCenter={tx:0.5,ty:0.5};setStep(2);
+    };img.src=e.target.result;
+  };reader.readAsDataURL(file);
+}
+
+async function toggleQRScanner(){
+  const container=document.getElementById('qr-preview-container');
+  const btn=document.getElementById('btn-qr');
+  if(!qrScannerActive){
+    qrScannerActive=true;container.style.display='block';
+    btn.innerText="CANCELAR QR";btn.classList.replace('btn-alt','btn-danger');scanQR();
+  }else{
+    qrScannerActive=false;container.style.display='none';
+    btn.innerText="LEER QR";btn.classList.replace('btn-danger','btn-alt');
+  }
+}
+
+async function scanQR(){
+  if(!qrScannerActive||appState!==5)return;
+  const qrCanvas=document.getElementById('qr-canvas');if(!qrCanvas)return;
+  const qctx=qrCanvas.getContext('2d');
+  qrCanvas.width=720;qrCanvas.height=480;
+  qctx.drawImage(video,0,0,qrCanvas.width,qrCanvas.height);
+  try{
+    const imageData=qctx.getImageData(0,0,qrCanvas.width,qrCanvas.height);
+    const code=jsQR(imageData.data,imageData.width,imageData.height,{inversionAttempts:"dontInvert"});
+    if(code){
+      document.getElementById('tI').value=code.data;trayID=code.data;
+      document.getElementById('qr-preview-container').style.borderColor="#00ff00";
+      setTimeout(()=>{toggleQRScanner();updateVisualCache();},500);return;
+    }
+  }catch(e){console.error(e);}
+  requestAnimationFrame(scanQR);
+}
+
+init();
+</script>
+</body>
+</html>
