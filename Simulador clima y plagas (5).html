@@ -1,0 +1,444 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Monitor de Plagas y Patógenos — Invernadero</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js"></script>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;background:#f8f7f4;color:#2c2c2a;min-height:100vh;padding:1.5rem}
+.wrap{max-width:980px;margin:0 auto}
+h1{font-size:20px;font-weight:600;margin-bottom:4px}
+.sub{font-size:13px;color:#5f5e5a;margin-bottom:1.5rem}
+.tabs{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:1.25rem}
+.tab{padding:7px 16px;font-size:13px;border-radius:8px;border:1px solid #d3d1c7;background:#fff;cursor:pointer;color:#5f5e5a;transition:all .15s}
+.tab.active{background:#1D9E75;color:#fff;border-color:#1D9E75}
+.tab:hover:not(.active){background:#f1efe8}
+.card{background:#fff;border-radius:12px;border:1px solid #d3d1c7;padding:1.25rem;margin-bottom:1.5rem}
+.sec{font-size:11px;font-weight:600;color:#888780;text-transform:uppercase;letter-spacing:.06em;margin-bottom:10px}
+
+/* filter panel */
+.fp{background:#fff;border:1px solid #d3d1c7;border-radius:12px;padding:1rem 1.25rem;margin-bottom:1.5rem}
+.fp-row{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:10px}
+.fp-row span{font-size:11px;font-weight:600;color:#888780;text-transform:uppercase;letter-spacing:.06em}
+.fp-actions{display:flex;gap:6px}
+.fp-actions button{font-size:12px;color:#5f5e5a;cursor:pointer;padding:4px 10px;border-radius:6px;border:1px solid #d3d1c7;background:#fff}
+.fp-actions button:hover{background:#f1efe8}
+.fp-cols{display:grid;grid-template-columns:1fr 1fr;gap:0 1.5rem}
+@media(max-width:600px){.fp-cols{grid-template-columns:1fr}}
+.fp-section{margin-bottom:10px}
+.fp-section:last-child{margin-bottom:0}
+.grp-label{font-size:11px;font-weight:600;color:#fff;padding:2px 8px;border-radius:4px;display:inline-block;margin-bottom:6px}
+.agent-grid{display:flex;flex-wrap:wrap;gap:5px}
+.abtn{display:flex;align-items:center;gap:4px;padding:3px 9px;border-radius:20px;border:1.5px solid;cursor:pointer;font-size:12px;font-weight:500;transition:all .13s;user-select:none;white-space:nowrap}
+.abtn.on{color:#fff}
+.abtn.off{background:#f1efe8!important;border-color:#d3d1c7!important;color:#aaa!important}
+.fp-div{height:1px;background:#e8e6df;margin:10px 0}
+
+/* chart */
+.chart-wrap{position:relative;width:100%}
+.empty-msg{font-size:13px;color:#888780;padding:2rem 0;text-align:center}
+
+/* sim */
+.srow{display:flex;align-items:center;gap:10px;margin-bottom:12px}
+.srow label{font-size:13px;color:#5f5e5a;min-width:130px}
+.srow input[type=range]{flex:1;accent-color:#1D9E75}
+.srow .val{font-size:13px;font-weight:600;min-width:70px;color:#2c2c2a;text-align:right}
+.vpd-box{background:#f1efe8;border:1px solid #d3d1c7;border-radius:10px;padding:12px 16px;margin-bottom:1.25rem}
+.vpd-box .lbl{font-size:11px;color:#888780;text-transform:uppercase;letter-spacing:.05em;margin-bottom:2px}
+.vpd-box .num{font-size:26px;font-weight:700}
+.vpd-box .dsc{font-size:12px;color:#5f5e5a;margin-top:2px}
+.ab{border-radius:8px;padding:10px 14px;font-size:13px;margin-top:1rem;border:1px solid}
+.ad{background:#fcebeb;color:#a32d2d;border-color:#f09595}
+.as{background:#eaf3de;color:#3b6d11;border-color:#97c459}
+.aw{background:#faeeda;color:#854f0b;border-color:#ef9f27}
+.an{background:#f1efe8;color:#888780;border-color:#d3d1c7}
+
+/* info */
+.ps{width:100%;padding:8px 10px;border-radius:8px;border:1px solid #d3d1c7;background:#fff;color:#2c2c2a;font-size:14px;margin-bottom:1.25rem;cursor:pointer}
+.ic{background:#f1efe8;border-radius:8px;padding:10px 12px}
+.ic .l{font-size:11px;color:#888780;margin-bottom:4px}
+.ic .v{font-size:13px;font-weight:600;color:#2c2c2a}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Monitor de plagas, patógenos y cultivos — Invernadero</h1>
+  <p class="sub">Rangos óptimos de temperatura y HR para cultivos y agentes bióticos</p>
+
+  <div class="tabs">
+    <button class="tab active" onclick="setTab('chart')">Gráfica de rangos</button>
+    <button class="tab" onclick="setTab('sim')">Simulador de riesgo</button>
+    <button class="tab" onclick="setTab('info')">Fichas de agentes</button>
+  </div>
+
+  <!-- FILTER PANEL -->
+  <div class="fp" id="fp">
+    <div class="fp-row">
+      <span>Filtrar elementos</span>
+      <div class="fp-actions">
+        <button onclick="selAll()">Todos</button>
+        <button onclick="selNone()">Ninguno</button>
+      </div>
+    </div>
+    <div class="fp-cols">
+      <div>
+        <div class="sec" style="margin-bottom:8px">Cultivos</div>
+        <div id="cropFilters"></div>
+      </div>
+      <div>
+        <div class="sec" style="margin-bottom:8px">Agentes bióticos</div>
+        <div id="agentFilters"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- TAB CHART -->
+  <div id="tab-chart">
+    <div class="card">
+      <p class="sec">Temperatura — rango óptimo</p>
+      <div class="chart-wrap" id="wrapT" style="height:200px"><canvas id="chartTemp"></canvas></div>
+      <div class="empty-msg" id="emptyT" style="display:none">Activa al menos un elemento.</div>
+    </div>
+    <div class="card">
+      <p class="sec">Humedad relativa — rango óptimo</p>
+      <div class="chart-wrap" id="wrapRH" style="height:200px"><canvas id="chartRH"></canvas></div>
+      <div class="empty-msg" id="emptyRH" style="display:none">Activa al menos un elemento.</div>
+    </div>
+  </div>
+
+  <!-- TAB SIM -->
+  <div id="tab-sim" style="display:none">
+    <div class="card">
+      <p class="sec">Condiciones actuales del invernadero</p>
+      <div class="srow"><label>Temperatura (°C)</label><input type="range" min="10" max="45" step="0.5" value="24" id="sTemp" oninput="updateSim()"><span class="val" id="sTempVal">24.0 °C</span></div>
+      <div class="srow"><label>Humedad relativa (%)</label><input type="range" min="30" max="100" step="1" value="65" id="sRH" oninput="updateSim()"><span class="val" id="sRHVal">65 %</span></div>
+      <div class="vpd-box"><div class="lbl">VPD calculado automáticamente</div><div class="num" id="vpdVal">—</div><div class="dsc" id="vpdDesc"></div></div>
+    </div>
+    <div class="card">
+      <p class="sec">Índice de riesgo / idoneidad por elemento</p>
+      <div class="chart-wrap" id="wrapRisk" style="height:200px"><canvas id="chartRisk"></canvas></div>
+      <div class="empty-msg" id="emptyRisk" style="display:none">Activa al menos un elemento.</div>
+      <div id="alertBox"></div>
+    </div>
+  </div>
+
+  <!-- TAB INFO -->
+  <div id="tab-info" style="display:none">
+    <div class="card">
+      <p class="sec">Selecciona un agente biótico</p>
+      <select class="ps" id="pestSel" onchange="showInfo()">
+        <option value="">— Selecciona —</option>
+        <optgroup label="Hongos"><option value="botrytis">Botrytis cinerea</option><option value="leveil">Leveillula taurica</option><option value="fusarium">Fusarium oxysporum</option><option value="sclerotinia">Sclerotinia sclerotiorum</option><option value="phytophthora">Phytophthora spp.</option></optgroup>
+        <optgroup label="Bacterias"><option value="xantho">Xanthomonas euvesicatoria</option><option value="pseudo">Pseudomonas syringae pv.</option><option value="pectob">Pectobacterium carotovorum</option></optgroup>
+        <optgroup label="Virus"><option value="tswv">TSWV</option><option value="cmv">CMV</option><option value="pmmov">PMMoV</option><option value="tomv">ToMV</option></optgroup>
+        <optgroup label="Insectos / Ácaros"><option value="thrips">Frankliniella occidentalis</option><option value="bemisia">Bemisia tabaci</option><option value="myzus">Myzus persicae</option><option value="tetra">Tetranychus urticae</option></optgroup>
+      </select>
+      <div id="infoPanel"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+/* ======= DATA ======= */
+const crops = [
+  { id:'pimiento', name:'Pimiento',  tMin:18, tOpt:24, tMax:30, rhMin:60, rhOpt:75, vpdMin:0.5, vpdMax:1.2, type:'crop' },
+  { id:'sandia',   name:'Sandía',    tMin:22, tOpt:28, tMax:35, rhMin:50, rhOpt:70, vpdMin:0.6, vpdMax:1.5, type:'crop' },
+  { id:'melon',    name:'Melón',     tMin:20, tOpt:26, tMax:33, rhMin:50, rhOpt:70, vpdMin:0.6, vpdMax:1.4, type:'crop' },
+  { id:'tomate',   name:'Tomate',    tMin:18, tOpt:24, tMax:28, rhMin:60, rhOpt:75, vpdMin:0.5, vpdMax:1.2, type:'crop' },
+  { id:'pepino',   name:'Pepino',    tMin:18, tOpt:25, tMax:30, rhMin:70, rhOpt:85, vpdMin:0.4, vpdMax:1.0, type:'crop' },
+];
+
+const agents = [
+  { id:'botrytis',    name:'Botrytis cinerea',      short:'Botrytis',       group:'Hongo',    tMin:15,tOpt:20,tMax:25, rhMin:85,rhOpt:95, vpdMax:0.4, type:'agent' },
+  { id:'leveil',      name:'Leveillula taurica',     short:'Leveillula',     group:'Hongo',    tMin:18,tOpt:24,tMax:30, rhMin:50,rhOpt:70, vpdMax:1.2, type:'agent' },
+  { id:'fusarium',    name:'Fusarium oxysporum',     short:'Fusarium',       group:'Hongo',    tMin:20,tOpt:27,tMax:32, rhMin:70,rhOpt:85, vpdMax:0.6, type:'agent' },
+  { id:'sclerotinia', name:'Sclerotinia sclero.',    short:'Sclerotinia',    group:'Hongo',    tMin:15,tOpt:20,tMax:25, rhMin:85,rhOpt:95, vpdMax:0.4, type:'agent' },
+  { id:'phyto',       name:'Phytophthora spp.',      short:'Phytophthora',   group:'Hongo',    tMin:18,tOpt:25,tMax:30, rhMin:80,rhOpt:95, vpdMax:0.5, type:'agent' },
+  { id:'xantho',      name:'Xanthomonas spp.',       short:'Xanthomonas',    group:'Bacteria', tMin:20,tOpt:27,tMax:32, rhMin:85,rhOpt:95, vpdMax:0.4, type:'agent' },
+  { id:'pseudo',      name:'Pseudomonas syr.',       short:'Pseudomonas',    group:'Bacteria', tMin:15,tOpt:21,tMax:26, rhMin:85,rhOpt:95, vpdMax:0.4, type:'agent' },
+  { id:'pectob',      name:'Pectobacterium spp.',    short:'Pectobacterium', group:'Bacteria', tMin:22,tOpt:28,tMax:35, rhMin:85,rhOpt:95, vpdMax:0.4, type:'agent' },
+  { id:'tswv',        name:'TSWV',                   short:'TSWV',           group:'Virus',    tMin:18,tOpt:25,tMax:30, rhMin:40,rhOpt:65, vpdMax:1.5, type:'agent' },
+  { id:'cmv',         name:'CMV',                    short:'CMV',            group:'Virus',    tMin:18,tOpt:23,tMax:28, rhMin:50,rhOpt:70, vpdMax:1.2, type:'agent' },
+  { id:'pmmov',       name:'PMMoV',                  short:'PMMoV',          group:'Virus',    tMin:20,tOpt:26,tMax:32, rhMin:60,rhOpt:80, vpdMax:0.8, type:'agent' },
+  { id:'tomv',        name:'ToMV',                   short:'ToMV',           group:'Virus',    tMin:18,tOpt:25,tMax:30, rhMin:55,rhOpt:75, vpdMax:1.0, type:'agent' },
+  { id:'thrips',      name:'Trips (F. occi.)',        short:'Trips',          group:'Insecto',  tMin:20,tOpt:27,tMax:33, rhMin:35,rhOpt:55, vpdMax:2.0, type:'agent' },
+  { id:'bemisia',     name:'Mosca blanca',            short:'Mosca blanca',   group:'Insecto',  tMin:22,tOpt:28,tMax:34, rhMin:40,rhOpt:65, vpdMax:1.5, type:'agent' },
+  { id:'myzus',       name:'Pulgón',                  short:'Pulgón',         group:'Insecto',  tMin:16,tOpt:22,tMax:28, rhMin:50,rhOpt:70, vpdMax:1.2, type:'agent' },
+  { id:'tetra',       name:'Araña roja',              short:'Araña roja',     group:'Ácaro',    tMin:24,tOpt:30,tMax:38, rhMin:30,rhOpt:50, vpdMax:2.5, type:'agent' },
+];
+
+const cropColor  = { pimiento:'#D4537E', sandia:'#E24B4A', melon:'#EF9F27', tomate:'#985FBF', pepino:'#1D9E75' };
+const agentColor = { Hongo:'#534AB7', Bacteria:'#C45E00', Virus:'#0077B6', Insecto:'#2D9E4F', Ácaro:'#B8373B' };
+const agentGroups = ['Hongo','Bacteria','Virus','Insecto','Ácaro'];
+const agentGroupLabel = { Hongo:'Hongos', Bacteria:'Bacterias', Virus:'Virus', Insecto:'Insectos', Ácaro:'Ácaros' };
+
+const activeCrops  = new Set(crops.map(c=>c.id));
+const activeAgents = new Set(agents.map(a=>a.id));
+
+/* ======= FILTERS ======= */
+function buildFilters() {
+  /* crops */
+  const cf = document.getElementById('cropFilters');
+  const cg = document.createElement('div'); cg.className='agent-grid'; cg.style.marginBottom='6px';
+  crops.forEach(c=>{
+    const b=document.createElement('button'); b.className='abtn on'; b.id='cb-'+c.id;
+    b.style.background=cropColor[c.id]; b.style.borderColor=cropColor[c.id]; b.style.color='#fff';
+    b.textContent=c.name; b.onclick=()=>toggleCrop(c.id); cg.appendChild(b);
+  }); cf.appendChild(cg);
+
+  /* agents by group */
+  const af = document.getElementById('agentFilters');
+  agentGroups.forEach(g=>{
+    const grpAgents = agents.filter(a=>a.group===g);
+    const sec=document.createElement('div'); sec.className='fp-section';
+    const lbl=document.createElement('div'); lbl.className='grp-label';
+    lbl.style.background=agentColor[g]; lbl.textContent=agentGroupLabel[g]; sec.appendChild(lbl);
+    const grid=document.createElement('div'); grid.className='agent-grid';
+    grpAgents.forEach(a=>{
+      const b=document.createElement('button'); b.className='abtn on'; b.id='ab-'+a.id;
+      b.style.background=agentColor[a.group]; b.style.borderColor=agentColor[a.group]; b.style.color='#fff';
+      b.textContent=a.short; b.onclick=()=>toggleAgent(a.id); grid.appendChild(b);
+    }); sec.appendChild(grid); af.appendChild(sec);
+  });
+}
+
+function setBtn(el,on,bg){ if(on){el.className='abtn on';el.style.background=bg;el.style.borderColor=bg;el.style.color='#fff';}else{el.className='abtn off';el.style.background='';el.style.borderColor='';el.style.color='';} }
+function toggleCrop(id){  activeCrops.has(id)?activeCrops.delete(id):activeCrops.add(id);  setBtn(document.getElementById('cb-'+id), activeCrops.has(id),  cropColor[id]); refresh(); }
+function toggleAgent(id){ activeAgents.has(id)?activeAgents.delete(id):activeAgents.add(id); setBtn(document.getElementById('ab-'+id), activeAgents.has(id), agentColor[agents.find(a=>a.id===id).group]); refresh(); }
+function selAll(){  crops.forEach(c=>{activeCrops.add(c.id);   setBtn(document.getElementById('cb-'+c.id),  true, cropColor[c.id]);}); agents.forEach(a=>{activeAgents.add(a.id);  setBtn(document.getElementById('ab-'+a.id),  true, agentColor[a.group]);}); refresh(); }
+function selNone(){ crops.forEach(c=>{activeCrops.delete(c.id); setBtn(document.getElementById('cb-'+c.id),  false,'');});           agents.forEach(a=>{activeAgents.delete(a.id); setBtn(document.getElementById('ab-'+a.id),  false,'');});             refresh(); }
+
+function getRows() {
+  const visCrops  = crops.filter(c=>activeCrops.has(c.id));
+  const visAgents = agents.filter(a=>activeAgents.has(a.id));
+  return { visCrops, visAgents, all: [...visCrops, ...visAgents] };
+}
+
+/* ======= VPD ======= */
+function calcVPD(T,RH){ return (1-RH/100)*0.6108*Math.exp(17.27*T/(T+237.3)); }
+
+/* ======= CHARTS ======= */
+let chartT=null, chartR=null, chartRisk=null;
+function calcH(n){ return Math.max(120, n*36+60); }
+
+function colorOf(item){
+  if(item.type==='crop') return cropColor[item.id];
+  return agentColor[item.group];
+}
+
+function buildBar(canvasId,wrapId,emptyId,visCrops,visAgents,mode){
+  const wrap=document.getElementById(wrapId), empty=document.getElementById(emptyId);
+  const all=[...visCrops,...visAgents];
+  if(!all.length){ wrap.style.display='none'; empty.style.display='block'; return null; }
+  wrap.style.display='block'; wrap.style.height=calcH(all.length)+'px'; empty.style.display='none';
+
+  const labels = all.map(r=>r.name);
+  const rangeData = all.map(r=> mode==='temp' ? [r.tMin,r.tMax] : [r.rhMin,r.rhOpt]);
+  const optData   = all.map(r=> mode==='temp' ? r.tOpt : r.rhOpt);
+  const bgColors  = all.map(r=>colorOf(r)+'33');
+  const bdColors  = all.map(r=>colorOf(r));
+  const optColors = all.map(r=>colorOf(r));
+
+  /* divider plugin — draw line between crops and agents */
+  const divPlugin = {
+    id:'divider',
+    afterDraw(chart){
+      if(!visCrops.length||!visAgents.length) return;
+      const {ctx,chartArea:{left,right},scales:{y}}=chart;
+      const idx=visCrops.length-0.5;
+      const yPos=y.getPixelForValue(idx);
+      ctx.save(); ctx.beginPath(); ctx.moveTo(left,yPos); ctx.lineTo(right,yPos);
+      ctx.strokeStyle='rgba(0,0,0,0.15)'; ctx.lineWidth=1.5; ctx.setLineDash([5,4]);
+      ctx.stroke(); ctx.restore();
+    }
+  };
+
+  return new Chart(document.getElementById(canvasId),{
+    type:'bar',
+    plugins:[divPlugin],
+    data:{
+      labels,
+      datasets:[
+        { label:'Rango', data:rangeData, backgroundColor:bgColors, borderColor:bdColors, borderWidth:1, borderSkipped:false, borderRadius:3 },
+        { label:'Óptimo', data:optData, backgroundColor:optColors, borderWidth:0, borderRadius:3, barThickness:6 }
+      ]
+    },
+    options:{
+      indexAxis:'y', responsive:true, maintainAspectRatio:false,
+      plugins:{ legend:{display:false}, tooltip:{callbacks:{label:(c)=>{
+        const r=all[c.dataIndex];
+        if(c.datasetIndex===0) return mode==='temp'?` Rango: ${r.tMin}–${r.tMax} °C`:` Rango: ${r.rhMin}–${r.rhOpt} %`;
+        return ` Óptimo: ${c.raw}${mode==='temp'?' °C':' %'}`;
+      }}}},
+      scales:{
+        x:{ min:0, max:mode==='temp'?45:105, title:{display:true,text:mode==='temp'?'Temperatura (°C)':'Humedad relativa (%)',font:{size:11},color:'#888780'}, grid:{color:'rgba(0,0,0,0.06)'}, ticks:{color:'#888780'} },
+        y:{ grid:{display:false}, ticks:{color:'#5f5e5a',font:{size:11},
+          callback(val){
+            const lbl=this.getLabelForValue(val);
+            /* bold crops */
+            return lbl;
+          }
+        }}
+      }
+    }
+  });
+}
+
+function rebuildCharts(){
+  const {visCrops,visAgents}=getRows();
+  if(chartT){chartT.destroy();chartT=null;}
+  if(chartR){chartR.destroy();chartR=null;}
+  chartT=buildBar('chartTemp','wrapT','emptyT',visCrops,visAgents,'temp');
+  chartR=buildBar('chartRH','wrapRH','emptyRH',visCrops,visAgents,'rh');
+}
+
+/* ======= SIM ======= */
+function updateSim(){
+  const T=parseFloat(document.getElementById('sTemp').value);
+  const RH=parseFloat(document.getElementById('sRH').value);
+  const VPD=calcVPD(T,RH);
+  document.getElementById('sTempVal').textContent=T.toFixed(1)+' °C';
+  document.getElementById('sRHVal').textContent=RH.toFixed(0)+' %';
+  document.getElementById('vpdVal').textContent=VPD.toFixed(2)+' kPa';
+
+  let desc='',col='#1D9E75';
+  if(VPD<0.4){desc='Muy bajo — riesgo de condensación y hongos';col='#E24B4A';}
+  else if(VPD<0.6){desc='Bajo — vigilar patógenos foliares';col='#EF9F27';}
+  else if(VPD<=1.2){desc='Rango óptimo para el cultivo';col='#1D9E75';}
+  else if(VPD<=1.8){desc='Alto — riesgo de estrés hídrico e insectos';col='#EF9F27';}
+  else{desc='Muy alto — estrés severo, ácaros favorecidos';col='#E24B4A';}
+  document.getElementById('vpdVal').style.color=col;
+  document.getElementById('vpdDesc').textContent=desc;
+
+  const {visCrops,visAgents,all}=getRows();
+
+  /* score: for crops = % within optimal range (idoneidad), for agents = risk */
+  const scores=all.map(r=>{
+    if(r.type==='crop'){
+      let s=0;
+      if(T>=r.tMin&&T<=r.tMax) s+=50*(1-Math.abs(T-r.tOpt)/(r.tMax-r.tMin||1));
+      if(RH>=r.rhMin&&RH<=100) s+=50*(1-Math.abs(RH-r.rhOpt)/(r.rhOpt-r.rhMin||1));
+      return Math.round(Math.max(0,Math.min(100,s)));
+    } else {
+      let s=0;
+      if(T>=r.tMin&&T<=r.tMax) s+=40*(1-Math.abs(T-r.tOpt)/(r.tMax-r.tMin||1));
+      if(RH>=r.rhMin) s+=35*(1-Math.abs(RH-r.rhOpt)/Math.max(r.rhOpt-r.rhMin,5));
+      if(VPD<=r.vpdMax) s+=25*(1-VPD/r.vpdMax);
+      return Math.round(Math.max(0,Math.min(100,s)));
+    }
+  });
+
+  const bgColors=all.map((r,i)=>{
+    if(r.type==='crop') return scores[i]>70?'#1D9E75':scores[i]>40?'#EF9F27':'#E24B4A';
+    return scores[i]>65?'#E24B4A':scores[i]>35?'#EF9F27':'#378ADD';
+  });
+
+  const wrap=document.getElementById('wrapRisk'), empty=document.getElementById('emptyRisk');
+  if(!all.length){wrap.style.display='none';empty.style.display='block';}
+  else{
+    wrap.style.display='block'; wrap.style.height=calcH(all.length)+'px'; empty.style.display='none';
+    if(chartRisk){chartRisk.destroy();chartRisk=null;}
+
+    const divPlugin={id:'divider',afterDraw(chart){
+      if(!visCrops.length||!visAgents.length) return;
+      const{ctx,chartArea:{left,right},scales:{y}}=chart;
+      const yPos=y.getPixelForValue(visCrops.length-0.5);
+      ctx.save();ctx.beginPath();ctx.moveTo(left,yPos);ctx.lineTo(right,yPos);
+      ctx.strokeStyle='rgba(0,0,0,0.15)';ctx.lineWidth=1.5;ctx.setLineDash([5,4]);ctx.stroke();ctx.restore();
+    }};
+
+    chartRisk=new Chart(document.getElementById('chartRisk'),{
+      type:'bar', plugins:[divPlugin],
+      data:{labels:all.map(r=>r.name),datasets:[{label:'Score',data:scores,backgroundColor:bgColors,borderRadius:3,borderWidth:0}]},
+      options:{
+        indexAxis:'y',responsive:true,maintainAspectRatio:false,
+        plugins:{legend:{display:false},tooltip:{callbacks:{label:c=>{
+          const r=all[c.dataIndex];
+          return r.type==='crop'?` Idoneidad: ${c.raw}%`:` Riesgo: ${c.raw}%`;
+        }}}},
+        scales:{
+          x:{min:0,max:100,title:{display:true,text:'Cultivos: idoneidad (%) · Patógenos: riesgo (%)',font:{size:11},color:'#888780'},grid:{color:'rgba(0,0,0,0.06)'},ticks:{color:'#888780'}},
+          y:{grid:{display:false},ticks:{color:'#5f5e5a',font:{size:11}}}
+        }
+      }
+    });
+  }
+
+  const highPest=visAgents.filter((_,i)=>scores[visCrops.length+i]>65).map(a=>a.name);
+  const medPest =visAgents.filter((_,i)=>scores[visCrops.length+i]>35&&scores[visCrops.length+i]<=65).map(a=>a.name);
+  const goodCrop=visCrops.filter((_,i)=>scores[i]>70).map(c=>c.name);
+  const box=document.getElementById('alertBox');
+  const parts=[];
+  if(goodCrop.length) parts.push(`<div class="ab as">Condiciones idóneas para: <strong>${goodCrop.join(', ')}</strong>.</div>`);
+  if(highPest.length) parts.push(`<div class="ab ad">⚠ Riesgo alto de: <strong>${highPest.join(', ')}</strong>. Revisa ventilación y HR.</div>`);
+  else if(medPest.length) parts.push(`<div class="ab aw">Riesgo moderado de: ${medPest.join(', ')}. Monitoriza.</div>`);
+  if(!all.length) parts.push(`<div class="ab an">Activa elementos en el filtro para ver el análisis.</div>`);
+  box.innerHTML=parts.join('');
+}
+
+function refresh(){
+  rebuildCharts();
+  if(document.getElementById('tab-sim').style.display!=='none') updateSim();
+}
+
+/* ======= TABS ======= */
+function setTab(t){
+  ['chart','sim','info'].forEach(n=>{ document.getElementById('tab-'+n).style.display=n===t?'block':'none'; });
+  document.querySelectorAll('.tab').forEach((el,i)=>el.classList.toggle('active',['chart','sim','info'][i]===t));
+  if(t==='sim') updateSim();
+}
+
+/* ======= INFO DATA ======= */
+const infoData={
+  botrytis:    {n:'Botrytis cinerea',               g:'Hongo — Moho gris',                  t:'15–25 °C (ópt. 20°C)', rh:'> 85%',          vpd:'< 0.4 kPa', desc:'Afecta tallos, flores y frutos. Favorecido por condensación nocturna y tejidos senescentes.',        ctrl:'Ventilación nocturna · Dehumidificación · Fungicidas preventivos · Eliminar tejido senescente'},
+  leveil:      {n:'Leveillula taurica',              g:'Hongo — Oídio interno',              t:'18–30 °C (ópt. 24°C)', rh:'50–80%',         vpd:'0.6–1.2 kPa',desc:'Infecta por estomas. No necesita agua libre. Se agrava con baja UV y canopeo denso.',                ctrl:'HR estable · UV adecuado · Reducir densidad foliar · Fungicidas preventivos'},
+  fusarium:    {n:'Fusarium oxysporum',              g:'Hongo — Marchitez vascular',         t:'20–32 °C (ópt. 27°C)', rh:'70–85%',         vpd:'< 0.6 kPa', desc:'Bloquea el xilema causando marchitez. Favorecido por sustrato húmedo y caliente.',                  ctrl:'Drenaje · Portainjertos resistentes · Control EC · Solarización'},
+  sclerotinia: {n:'Sclerotinia sclerotiorum',        g:'Hongo — Moho blanco',                t:'15–25 °C (ópt. 20°C)', rh:'> 85%',          vpd:'< 0.4 kPa', desc:'Forma esclerocios persistentes. Lesiones acuosas con micelio blanco.',                              ctrl:'Saneamiento · Ventilación · Solarización · Fungicidas biológicos'},
+  phyto:       {n:'Phytophthora spp.',               g:'Oomicete — Podredumbre raíz',        t:'18–30 °C (ópt. 25°C)', rh:'> 80%',          vpd:'< 0.5 kPa', desc:'Sustratos encharcados con baja difusión de O₂. Causa damping-off y necrosis basal.',              ctrl:'Calefacción sustrato · Drenaje · Evitar exceso de riego'},
+  xantho:      {n:'Xanthomonas spp.',                g:'Bacteria — Mancha bacteriana',       t:'20–32 °C (ópt. 27°C)', rh:'> 85%',          vpd:'< 0.4 kPa', desc:'Dispersión por salpicaduras. Frecuente en canopeos densos con riego aéreo.',                       ctrl:'Riego por goteo · Ventilación · Cobre preventivo · Variedades resistentes'},
+  pseudo:      {n:'Pseudomonas syringae pv.',        g:'Bacteria — Mancha angular',          t:'15–26 °C (ópt. 21°C)', rh:'> 85%',          vpd:'< 0.4 kPa', desc:'Activa en clima fresco y húmedo. Penetra por heridas y estomas con condensación nocturna.',        ctrl:'Ventilación nocturna · Evitar riego aéreo · Cobre preventivo'},
+  pectob:      {n:'Pectobacterium carotovorum',      g:'Bacteria — Podredumbre blanda',      t:'22–35 °C (ópt. 28°C)', rh:'> 85%',          vpd:'< 0.4 kPa', desc:'Podredumbre acuosa con olor fétido. Alta T + agua libre = brote explosivo.',                     ctrl:'Desinfección de herramientas · Reducir HR · Eliminar plantas afectadas'},
+  tswv:        {n:'TSWV',                            g:'Virus — Bronceado del tomate',       t:'18–30 °C (ópt. 25°C)', rh:'40–65%',         vpd:'0.8–1.5 kPa',desc:'Transmitido por trips F. occidentalis. Sin curación. Clima seco y cálido favorece al vector.',    ctrl:'Control de trips · Mallas 50 mesh · Variedades resistentes · Trampas azules'},
+  cmv:         {n:'CMV',                             g:'Virus — Mosaico del pepino',         t:'18–28 °C (ópt. 23°C)', rh:'50–70%',         vpd:'0.8–1.2 kPa',desc:'Transmisión no persistente por pulgones en segundos. Control químico ineficaz.',                  ctrl:'Mallas antiáfidos · Eliminar plantas enfermas · Aceites minerales'},
+  pmmov:       {n:'PMMoV',                           g:'Virus — Moteado suave del pimiento', t:'20–32 °C (ópt. 26°C)', rh:'60–80%',         vpd:'0.6–1.0 kPa',desc:'Transmisión mecánica exclusiva. Persiste semanas en superficies.',                                ctrl:'Desinfección de herramientas · Guantes desechables · No manipular plantas húmedas'},
+  tomv:        {n:'ToMV',                            g:'Virus — Mosaico del tabaco',         t:'18–30 °C (ópt. 25°C)', rh:'55–75%',         vpd:'0.7–1.2 kPa',desc:'Tobamovirus muy estable. Persiste meses en suelo, ropa y equipos.',                               ctrl:'Higiene estricta · Variedades resistentes · Prohibir fumar'},
+  thrips:      {n:'Frankliniella occidentalis',      g:'Insecto — Trips',                    t:'20–33 °C (ópt. 27°C)', rh:'35–55%',         vpd:'1.0–2.0 kPa',desc:'Vector del TSWV. Muy activo con alta irradiancia y HR baja.',                                      ctrl:'HR 60–70% · Mallas 50 mesh · Trampas azules · Amblyseius cucumeris'},
+  bemisia:     {n:'Bemisia tabaci',                  g:'Insecto — Mosca blanca',             t:'22–34 °C (ópt. 28°C)', rh:'40–65%',         vpd:'0.8–1.5 kPa',desc:'Vector de TYLCV y otros virus. Genera melaza y fumagina.',                                        ctrl:'Encarsia formosa · Mallas antiinsecto · Películas UV selectivas · Trampas amarillas'},
+  myzus:       {n:'Myzus persicae',                  g:'Insecto — Pulgón verde',             t:'16–28 °C (ópt. 22°C)', rh:'50–70%',         vpd:'0.8–1.2 kPa',desc:'Vector de CMV y PVY. El exceso de N favorece la infestación.',                                    ctrl:'Aphidius colemani · Chrysoperla carnea · Evitar exceso de N · Jabón potásico'},
+  tetra:       {n:'Tetranychus urticae',             g:'Ácaro — Araña roja',                 t:'24–38 °C (ópt. 30°C)', rh:'30–50%',         vpd:'> 1.2 kPa',  desc:'Verano seco y caluroso. Dehumidificación excesiva puede desencadenar brotes.',                   ctrl:'HR 60–70% · Phytoseiulus persimilis · Amblyseius swirskii'},
+};
+
+function showInfo(){
+  const key=document.getElementById('pestSel').value;
+  const p=document.getElementById('infoPanel');
+  if(!key){p.innerHTML='';return;}
+  const d=infoData[key];
+  const ag=agents.find(a=>a.id===key);
+  const gc=agentColor[ag.group];
+  p.innerHTML=`<div style="border-top:1px solid #e8e6df;padding-top:1rem;margin-top:.5rem">
+    <div style="display:flex;align-items:center;gap:10px;margin-bottom:12px">
+      <div style="width:6px;height:44px;border-radius:3px;background:${gc};flex-shrink:0"></div>
+      <div><div style="font-size:15px;font-weight:600;color:#2c2c2a">${d.n}</div><div style="font-size:12px;color:#888780">${d.g}</div></div>
+    </div>
+    <p style="font-size:13px;color:#5f5e5a;line-height:1.6;margin-bottom:14px">${d.desc}</p>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;margin-top:1rem">
+      <div class="ic"><div class="l">Temperatura óptima</div><div class="v">${d.t}</div></div>
+      <div class="ic"><div class="l">HR óptima</div><div class="v">${d.rh}</div></div>
+      <div class="ic"><div class="l">VPD crítico</div><div class="v">${d.vpd}</div></div>
+    </div>
+    <div style="margin-top:14px;padding-top:12px;border-top:1px solid #e8e6df">
+      <div style="font-size:11px;font-weight:600;color:#888780;margin-bottom:6px;text-transform:uppercase;letter-spacing:.05em">Medidas de control</div>
+      <div style="font-size:13px;color:#5f5e5a;line-height:1.6">${d.ctrl}</div>
+    </div>
+  </div>`;
+}
+
+/* ======= INIT ======= */
+buildFilters();
+rebuildCharts();
+updateSim();
+</script>
+</body>
+</html>
